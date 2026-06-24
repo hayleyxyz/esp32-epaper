@@ -18,6 +18,7 @@
 #include "PaydayCalculator.h"
 #include "RssSource.h"
 #include "IswSource.h"
+#include "ThingSpeakLog.h"
 
 #include "secrets.h"
 
@@ -47,6 +48,8 @@ TaskHandle_t backgroundTaskHandle = NULL;
 
 std::vector<HeadlineSource*> headlineSources;
 
+ThingSpeakLog thingSpeakLogger(secrets::thingspeak::writeApiKey);
+
 void initHeadlineSources() {
     headlineSources.push_back(new RssSource(bbcNewsUrl, "BBC"));
     headlineSources.push_back(new IswSource());
@@ -60,7 +63,7 @@ void initHeadlineSources() {
 void connectWiFi() {
   
   Serial.print("Connecting to WiFi");
-  WiFi.begin(secrets::wifi_ssid, secrets::wifi_password);
+  WiFi.begin(secrets::wifi::ssid, secrets::wifi::password);
 
   wl_status_t status;
   while ((status = WiFi.status()) != WL_CONNECTED) {
@@ -129,11 +132,13 @@ void backgroundTask( void * parameter) {
   while(true) {
     bme.performReading();
 
+    thingSpeakLogger.logData(bme.temperature, bme.pressure / 100.0, bme.humidity, bme.gas_resistance / 1000.0);
+
     if (millis() - lastSourceRefresh >= SOURCE_REFRESH_INTERVAL) {
       ESP.restart(); // Restart the ESP32 to refresh sources
     }
 
-    delay(5000); // Wait for 5 seconds before the next reading
+    delay(15000); // Wait for 15 seconds before the next reading
   }
 }
 
