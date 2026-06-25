@@ -16,7 +16,7 @@ void ThingSpeakLog::logData(float temp, float pressure, float humidity, float ga
 
   HTTPClient http;
   String url = String(updateUrl) + buildQuery(temp, pressure, humidity, gas);
-  Serial.println("Updating ThingSpeak with URL: " + url);
+  Serial.print("Updating ThingSpeak with URL: " + url + "...");
 
   http.begin(url);
   int httpCode = http.GET();

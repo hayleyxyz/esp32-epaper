@@ -7,7 +7,6 @@
 
 #include <vector>
 
-#include <GxEPD2_BW.h>
 #include <GxEPD2_3C.h>
 
 #include "fonts/RobotoMono_Medium6pt7b.h"
@@ -48,8 +47,6 @@ constexpr char mDNSName[] = "esp32s3-epaper";
 
 GxEPD2_3C<GxEPD2_420c_GDEY042Z98, GxEPD2_420c_GDEY042Z98::HEIGHT> display(GxEPD2_420c_GDEY042Z98(pin_epd_cs, pin_dc, pin_rst, pin_busy));
 
-GxEPD2_BW<GxEPD2_370_GDEY037T03, GxEPD2_370_GDEY037T03::HEIGHT> display2(GxEPD2_370_GDEY037T03(pin_epd2_cs, pin_epd2_dc, pin_epd2_rst, pin_epd2_busy));
-
 Adafruit_BME680 bme(pin_bme_cs);
 
 TaskHandle_t backgroundTaskHandle = NULL;
@@ -58,6 +55,24 @@ std::vector<HeadlineSource*> headlineSources;
 
 ThingSpeakLog thingSpeakLogger(secrets::thingspeak::writeApiKey);
 
+struct TextBounds {
+    int16_t x, y;
+    uint16_t w, h;
+};
+
+char _clockBuffer[16] {0};
+TextBounds _clockBounds {0};
+
+char _dateBuffer[30] {0};
+TextBounds _dateBounds {0};
+
+TextBounds _sourceNameBounds {0};
+
+bool invert = false;
+
+unsigned long lastDisplayUpdate = 0;
+
+
 void initHeadlineSources() {
     headlineSources.push_back(new RssSource(bbcNewsUrl, "BBC"));
     headlineSources.push_back(new IswSource());
@@ -65,11 +80,9 @@ void initHeadlineSources() {
     headlineSources.push_back(new RssSource(alJazeeraRssUrl, "Al Jazeera"));
     headlineSources.push_back(new RssSource(guardianRssUrl, "Guardian"));
     headlineSources.push_back(new RssSource(hackerNewsRssUrl, "Hacker News"));
-
 }
 
 void connectWiFi() {
-  
   Serial.print("Connecting to WiFi");
   WiFi.begin(secrets::wifi::ssid, secrets::wifi::password);
 
@@ -95,6 +108,8 @@ void connectWiFi() {
       default:
         Serial.print("?");
     }
+
+    sleep(250);
   }
 
   Serial.println(" connected!");
@@ -173,28 +188,7 @@ void setup()
   display.init(115200, true, 50, false);
   display.setRotation(0);
 
-  display2.init(115200, true, 50, false);
 }
-
-struct TextBounds {
-    int16_t x, y;
-    uint16_t w, h;
-};
-
-char _clockBuffer[16] {0};
-TextBounds _clockBounds {0};
-
-char _dateBuffer[30] {0};
-TextBounds _dateBounds {0};
-
-TextBounds _sourceNameBounds {0};
-
-bool invert = false;
-
-bool secondDisplayDrawn = false;
-
-unsigned long lastDisplayUpdate = 0;
-unsigned long lastDisplay2Update = 0;
 
 void drawDisplay(HeadlineSource* source, std::vector<String> headlines, tm timeNow) {
   display.setFullWindow();
@@ -204,6 +198,8 @@ void drawDisplay(HeadlineSource* source, std::vector<String> headlines, tm timeN
   display.setTextSize(1);
   display.getTextBounds(_clockBuffer, 0, 0, &_clockBounds.x, &_clockBounds.y, &_clockBounds.w, &_clockBounds.h);
 
+  display.setFont(&RobotoMono_Medium9pt8b);
+  display.setTextSize(1);
   display.getTextBounds(source->getSourceName(), 0, 0, &_sourceNameBounds.x, &_sourceNameBounds.y, &_sourceNameBounds.w, &_sourceNameBounds.h);
 
   do {
@@ -261,8 +257,7 @@ void drawDisplay(HeadlineSource* source, std::vector<String> headlines, tm timeN
     display.setFont(&RobotoMono_Medium9pt8b);
     display.setTextSize(1);
     display.setCursor(_clockBounds.w + ((display.width() - _clockBounds.w) - _sourceNameBounds.w) / 2, _clockBounds.h);
-    // Print cursor
-    Serial.printf("Cursor: %d, %d\n", display.getCursorX(), display.getCursorY());
+
     display.print(source->getSourceName());
   } while (display.nextPage());
 
@@ -270,8 +265,12 @@ void drawDisplay(HeadlineSource* source, std::vector<String> headlines, tm timeN
 }
 
 void loop() {
+  auto start = millis();
+
   tm timeNow { 0 };
   getLocalTime(&timeNow);
+
+  Serial.print(&timeNow, "%H:%M:%S %d/%m/%Y\n");
 
   strftime(_clockBuffer, sizeof(_clockBuffer), "%H:%M", &timeNow);
   strftime(_dateBuffer, sizeof(_dateBuffer), "%A, %d %B", &timeNow);
@@ -288,48 +287,11 @@ void loop() {
 
   strftime(_clockBuffer, sizeof(_clockBuffer), "%H:%M:%S", &timeNow);
 
-  TextBounds clockBounds2 {0};
-  display2.setFont(&RobotoMono_Medium36pt8b);
-  display2.setTextSize(1);
+  auto end = millis();
 
-  display2.getTextBounds(_clockBuffer, 0, 0, &clockBounds2.x, &clockBounds2.y, &clockBounds2.w, &clockBounds2.h);
+  Serial.printf("Update iteration took %lu ms\n", end - start);
 
-  if (! secondDisplayDrawn) {
-    display2.setRotation(1);
-    display2.setFullWindow();
-    display2.firstPage();
-
-    do {
-      display2.fillScreen(invert ? GxEPD_BLACK : GxEPD_WHITE);
-      display2.setFont(&RobotoMono_Medium36pt8b);
-      display2.setTextSize(1);
-      display2.setTextColor(invert ? GxEPD_WHITE : GxEPD_BLACK);
-
-      display2.setCursor(0, clockBounds2.h);
-      display2.print(_clockBuffer);
-
-    } while (display2.nextPage());
-
-    secondDisplayDrawn = true;
-  }
-  else if (millis() - lastDisplay2Update >= 10000) { // Update second display every 10 seconds
-    
-    display2.setPartialWindow(0, 0, clockBounds2.w, clockBounds2.h);
-
-    display2.setFont(&RobotoMono_Medium36pt8b);
-    display2.setTextSize(1);
-    display2.setTextColor(invert ? GxEPD_WHITE : GxEPD_BLACK);
-
-    display2.firstPage();
-
-    do {
-      display2.fillRect(0, 0, clockBounds2.w, clockBounds2.h, invert ? GxEPD_BLACK : GxEPD_WHITE);
-      display2.setCursor(0, clockBounds2.h);
-      display2.print(_clockBuffer);
-    } while (display2.nextPage());
-
-    lastDisplay2Update = millis();
-  }
+  sleep(30000);
 
   //invert = ! invert;
 }
