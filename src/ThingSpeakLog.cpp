@@ -1,6 +1,8 @@
 #include "ThingSpeakLog.h"
 #include <HTTPClient.h>
 
+constexpr char ThingSpeakLog::updateUrl[];
+
 String ThingSpeakLog::buildQuery(float temp, float pressure, float humidity, float gas) {
   return String() +
                "?api_key=" + apiKey +

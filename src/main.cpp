@@ -7,6 +7,7 @@
 
 #include <vector>
 
+#include <GxEPD2_BW.h>
 #include <GxEPD2_3C.h>
 
 #include "fonts/RobotoMono_Medium6pt7b.h"
@@ -31,6 +32,11 @@ constexpr int8_t pin_dc = 9;
 constexpr int8_t pin_rst = 8;
 constexpr int8_t pin_busy = 7;
 
+constexpr int8_t pin_epd2_busy = 15;
+constexpr int8_t pin_epd2_rst = 16;
+constexpr int8_t pin_epd2_dc = 17;
+constexpr int8_t pin_epd2_cs = 18;
+
 constexpr int8_t pin_bme_cs = 6;
 
 constexpr int32_t seaLevelPressure = 1014.2;
@@ -40,7 +46,9 @@ constexpr char timezone[] = "GMT0BST,M3.5.0/1,M10.5.0";
 
 constexpr char mDNSName[] = "esp32s3-epaper";
 
-GxEPD2_3C<GxEPD2_420c_GDEY042Z98, GxEPD2_420c_GDEY042Z98::HEIGHT> display(GxEPD2_420c_GDEY042Z98(/*CS=*/ pin_epd_cs, /*DC=*/ pin_dc, /*RST=*/ pin_rst, /*BUSY=*/ pin_busy));
+GxEPD2_3C<GxEPD2_420c_GDEY042Z98, GxEPD2_420c_GDEY042Z98::HEIGHT> display(GxEPD2_420c_GDEY042Z98(pin_epd_cs, pin_dc, pin_rst, pin_busy));
+
+GxEPD2_BW<GxEPD2_370_GDEY037T03, GxEPD2_370_GDEY037T03::HEIGHT> display2(GxEPD2_370_GDEY037T03(pin_epd2_cs, pin_epd2_dc, pin_epd2_rst, pin_epd2_busy));
 
 Adafruit_BME680 bme(pin_bme_cs);
 
@@ -127,14 +135,14 @@ void backgroundTask( void * parameter) {
   }
 
   unsigned long lastSourceRefresh = millis();
-  constexpr unsigned long SOURCE_REFRESH_INTERVAL = 60UL * 60UL * 1000UL; // 1 hour
+  constexpr unsigned long sourceRefreshInterval = 60UL * 60UL * 1000UL; // 1 hour
 
   while(true) {
     bme.performReading();
 
     thingSpeakLogger.logData(bme.temperature, bme.pressure / 100.0, bme.humidity, bme.gas_resistance / 1000.0);
 
-    if (millis() - lastSourceRefresh >= SOURCE_REFRESH_INTERVAL) {
+    if (millis() - lastSourceRefresh >= sourceRefreshInterval) {
       ESP.restart(); // Restart the ESP32 to refresh sources
     }
 
@@ -164,6 +172,8 @@ void setup()
 
   display.init(115200, true, 50, false);
   display.setRotation(0);
+
+  display2.init(115200, true, 50, false);
 }
 
 struct TextBounds {
@@ -171,7 +181,7 @@ struct TextBounds {
     uint16_t w, h;
 };
 
-char _clockBuffer[6] {0}; // HH:MM
+char _clockBuffer[16] {0};
 TextBounds _clockBounds {0};
 
 char _dateBuffer[30] {0};
@@ -181,31 +191,18 @@ TextBounds _sourceNameBounds {0};
 
 bool invert = false;
 
-int8_t infoSourceMode = 0;
+bool secondDisplayDrawn = false;
 
-void loop() {
+unsigned long lastDisplayUpdate = 0;
+unsigned long lastDisplay2Update = 0;
+
+void drawDisplay(HeadlineSource* source, std::vector<String> headlines, tm timeNow) {
   display.setFullWindow();
   display.firstPage();
-
-  tm timeNow { 0 };
-  getLocalTime(&timeNow);
-
-  strftime(_clockBuffer, sizeof(_clockBuffer), "%H:%M", &timeNow);
 
   display.setFont(&RobotoMono_Medium36pt8b);
   display.setTextSize(1);
   display.getTextBounds(_clockBuffer, 0, 0, &_clockBounds.x, &_clockBounds.y, &_clockBounds.w, &_clockBounds.h);
-
-  strftime(_dateBuffer, sizeof(_dateBuffer), "%A, %d %B", &timeNow);
-
-  display.setFont(&RobotoMono_Medium9pt8b);
-  display.setTextSize(1);
-  display.getTextBounds(_dateBuffer, 0, 0, &_dateBounds.x, &_dateBounds.y, &_dateBounds.w, &_dateBounds.h);
-
-  // Get a random source to display headlines from
-  auto sourceIndex = random(0, headlineSources.size());
-  auto& source = headlineSources[sourceIndex];
-  auto& headlines = source->headlines;
 
   display.getTextBounds(source->getSourceName(), 0, 0, &_sourceNameBounds.x, &_sourceNameBounds.y, &_sourceNameBounds.w, &_sourceNameBounds.h);
 
@@ -250,7 +247,7 @@ void loop() {
 
     bool flip = false;
 
-    for (auto& headline : headlines) {
+    for (auto headline : headlines) {
       if (headline.length() == 0) continue;
 
       display.setTextColor(flip ? GxEPD_RED : (invert ? GxEPD_WHITE : GxEPD_BLACK));
@@ -269,13 +266,70 @@ void loop() {
     display.print(source->getSourceName());
   } while (display.nextPage());
 
-  if (bme.pressure != 0) {
-    sleep(30);
-  } else {
-    Serial.println("No BME data; looping right away");
+  lastDisplayUpdate = millis();
+}
+
+void loop() {
+  tm timeNow { 0 };
+  getLocalTime(&timeNow);
+
+  strftime(_clockBuffer, sizeof(_clockBuffer), "%H:%M", &timeNow);
+  strftime(_dateBuffer, sizeof(_dateBuffer), "%A, %d %B", &timeNow);
+
+  // Get a random source to display headlines from
+  auto sourceIndex = random(0, headlineSources.size());
+  auto& source = headlineSources[sourceIndex];
+  auto& headlines = source->headlines;
+
+
+  if (millis() - lastDisplayUpdate >= 60000) { // Update display every 60 seconds
+    drawDisplay(source, headlines, timeNow);
+  }
+
+  strftime(_clockBuffer, sizeof(_clockBuffer), "%H:%M:%S", &timeNow);
+
+  TextBounds clockBounds2 {0};
+  display2.setFont(&RobotoMono_Medium36pt8b);
+  display2.setTextSize(1);
+
+  display2.getTextBounds(_clockBuffer, 0, 0, &clockBounds2.x, &clockBounds2.y, &clockBounds2.w, &clockBounds2.h);
+
+  if (! secondDisplayDrawn) {
+    display2.setRotation(1);
+    display2.setFullWindow();
+    display2.firstPage();
+
+    do {
+      display2.fillScreen(invert ? GxEPD_BLACK : GxEPD_WHITE);
+      display2.setFont(&RobotoMono_Medium36pt8b);
+      display2.setTextSize(1);
+      display2.setTextColor(invert ? GxEPD_WHITE : GxEPD_BLACK);
+
+      display2.setCursor(0, clockBounds2.h);
+      display2.print(_clockBuffer);
+
+    } while (display2.nextPage());
+
+    secondDisplayDrawn = true;
+  }
+  else if (millis() - lastDisplay2Update >= 10000) { // Update second display every 10 seconds
+    
+    display2.setPartialWindow(0, 0, clockBounds2.w, clockBounds2.h);
+
+    display2.setFont(&RobotoMono_Medium36pt8b);
+    display2.setTextSize(1);
+    display2.setTextColor(invert ? GxEPD_WHITE : GxEPD_BLACK);
+
+    display2.firstPage();
+
+    do {
+      display2.fillRect(0, 0, clockBounds2.w, clockBounds2.h, invert ? GxEPD_BLACK : GxEPD_WHITE);
+      display2.setCursor(0, clockBounds2.h);
+      display2.print(_clockBuffer);
+    } while (display2.nextPage());
+
+    lastDisplay2Update = millis();
   }
 
   //invert = ! invert;
-
-  infoSourceMode = (infoSourceMode + 1) % 2;
 }
