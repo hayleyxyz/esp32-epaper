@@ -3,7 +3,7 @@
 void setupBmeSensor(Adafruit_BME680& bme) {
   if (! bme.begin()) {
     Serial.println("Could not find a valid BME680 sensor, check wiring!");
-    while (1);
+    return;
   }
 
   // Set up oversampling and filter initialization

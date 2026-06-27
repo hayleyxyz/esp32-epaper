@@ -31,14 +31,7 @@ constexpr int8_t pin_dc = 9;
 constexpr int8_t pin_rst = 8;
 constexpr int8_t pin_busy = 7;
 
-constexpr int8_t pin_epd2_busy = 15;
-constexpr int8_t pin_epd2_rst = 16;
-constexpr int8_t pin_epd2_dc = 17;
-constexpr int8_t pin_epd2_cs = 18;
-
 constexpr int8_t pin_bme_cs = 6;
-
-constexpr int32_t seaLevelPressure = 1014.2;
 
 constexpr char ntpServer[] = "pool.ntp.org";
 constexpr char timezone[] = "GMT0BST,M3.5.0/1,M10.5.0";
@@ -109,7 +102,7 @@ void connectWiFi() {
         Serial.print("?");
     }
 
-    sleep(250);
+    delay(250);
   }
 
   Serial.println(" connected!");
@@ -117,9 +110,6 @@ void connectWiFi() {
   // Initialize mDNS
   if (! MDNS.begin(mDNSName)) {
       Serial.println("Error setting up mDNS responder!");
-      while(1) {
-          delay(1000);
-      }
   }
 }
 
@@ -143,9 +133,9 @@ void backgroundTask( void * parameter) {
     source->fetchHeadlines();
 
     if (source->headlines.size() > 0) {
-      Serial.printf("Fetched %d headlines from %s\n", source->headlines.size(), typeid(*source).name());
+      Serial.printf("Fetched %d headlines from %s\n", source->headlines.size(), source->getSourceName());
     } else {
-      Serial.printf("No headlines fetched from %s\n", typeid(*source).name());
+      Serial.printf("No headlines fetched from %s\n", source->getSourceName());
     }
   }
 
@@ -181,6 +171,8 @@ void setup()
       0,  /* Priority of the task */
       &backgroundTaskHandle,  /* Task handle. */
       0); /* Core where the task should run */
+
+  xTaskGetTickCount();
 
   // Configure SPI2 (FSPI) for ESP32-S3
   SPI.begin(pin_clk, pin_miso, pin_mosi, pin_epd_cs);
@@ -220,9 +212,11 @@ void drawDisplay(HeadlineSource* source, std::vector<String> headlines, tm timeN
     display.println();
     display.drawFastHLine(0, display.getCursorY() + 6, display.width(), invert ? GxEPD_WHITE : GxEPD_BLACK);
 
-    if (auto pday = daysUntilPayday(timeNow) != -1) {
-      display.print(_dateBuffer);
-      display.printf(". (£ in %d)", daysUntilPayday(timeNow));
+    display.print(_dateBuffer);
+
+    auto pday = daysUntilPayday(timeNow);
+    if (pday != -1) {
+        display.printf(". (£ in %d)", pday);
     }
 
     display.println();
@@ -253,12 +247,16 @@ void drawDisplay(HeadlineSource* source, std::vector<String> headlines, tm timeN
       flip = !flip;
     }
 
-    // Draw text right-of the clock
-    display.setFont(&RobotoMono_Medium9pt8b);
-    display.setTextSize(1);
-    display.setCursor(_clockBounds.w + ((display.width() - _clockBounds.w) - _sourceNameBounds.w) / 2, _clockBounds.h);
+    if (headlines.size() > 0) {
+      // Draw text right-of the clock
+      display.setFont(&RobotoMono_Medium9pt8b);
+      display.setTextSize(1);
+      display.setCursor(_clockBounds.w + ((display.width() - _clockBounds.w) - _sourceNameBounds.w) / 2, _clockBounds.h);
+      display.print(source->getSourceName());
+    }
+    
 
-    display.print(source->getSourceName());
+    
   } while (display.nextPage());
 
   lastDisplayUpdate = millis();
@@ -281,9 +279,7 @@ void loop() {
   auto& headlines = source->headlines;
 
 
-  if (millis() - lastDisplayUpdate >= 60000) { // Update display every 60 seconds
-    drawDisplay(source, headlines, timeNow);
-  }
+  drawDisplay(source, headlines, timeNow);
 
   strftime(_clockBuffer, sizeof(_clockBuffer), "%H:%M:%S", &timeNow);
 
@@ -291,7 +287,5 @@ void loop() {
 
   Serial.printf("Update iteration took %lu ms\n", end - start);
 
-  sleep(30000);
-
-  //invert = ! invert;
+  delay(30000);
 }
