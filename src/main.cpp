@@ -143,9 +143,9 @@ void backgroundTask( void * parameter) {
   constexpr unsigned long sourceRefreshInterval = 60UL * 60UL * 1000UL; // 1 hour
 
   while(true) {
-    bme.performReading();
-
-    thingSpeakLogger.logData(bme.temperature, bme.pressure / 100.0, bme.humidity, bme.gas_resistance / 1000.0);
+    if (bme.performReading() && bme.pressure != 0) {
+      thingSpeakLogger.logData(bme.temperature, bme.pressure / 100.0, bme.humidity, bme.gas_resistance / 1000.0);
+    }
 
     if (millis() - lastSourceRefresh >= sourceRefreshInterval) {
       ESP.restart(); // Restart the ESP32 to refresh sources

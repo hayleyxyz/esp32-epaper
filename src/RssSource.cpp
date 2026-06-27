@@ -17,14 +17,31 @@ void RssSource::fetchHeadlines(size_t count) {
 
     auto index = 0;
 
-    tinyxml2::XMLElement* channel = doc.FirstChildElement("rss")->FirstChildElement("channel");
-    for (tinyxml2::XMLElement* item = channel->FirstChildElement("item"); item; item = item->NextSiblingElement("item")) {
-      const char* title = item->FirstChildElement("title")->GetText();
-      const char* link = item->FirstChildElement("link")->GetText();
-      if (title && link && index < count) {
+    auto rss = doc.FirstChildElement("rss");
+    if(! rss) {
+      Serial.println("No rss element found in RSS feed");
+      return;
+    }
+
+    auto channel = rss->FirstChildElement("channel");
+    if(! channel) {
+      Serial.println("No channel element found in RSS feed");
+      return;
+    }
+
+
+    for (auto item = channel->FirstChildElement("item"); item; item = item->NextSiblingElement("item")) {
+      auto titleElement = item->FirstChildElement("title");
+      auto linkElement = item->FirstChildElement("link");
+      if (titleElement && linkElement && index < count) {
+        const auto title = titleElement->GetText();
+        const auto link = linkElement->GetText();
+
         Serial.printf("RSS Headline: %s\n", title);
+
         String headline = String(title);
         sanitiseHeadline(headline);
+
         headlines.push_back(headline);
         index++;
       }

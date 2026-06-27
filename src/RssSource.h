@@ -2,7 +2,6 @@
 
 #include "HeadlineSource.h"
 
-#include <vector>
 
 constexpr char bbcNewsUrl[] = "https://feeds.bbci.co.uk/news/rss.xml";
 constexpr char rusiRssUrl[] = "https://www.rusi.org/rss/latest-publications.xml";

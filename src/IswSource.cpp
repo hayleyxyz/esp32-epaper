@@ -18,11 +18,19 @@ void IswSource::fetchHeadlines(size_t count) {
         JsonDocument doc;
         deserializeJson(doc, payload);
 
+        int32_t index = 0;
+
         for (auto event : doc["keyTakeaways"].as<JsonArray>()) {
+            if (index >= count) break;
+
             Serial.printf("ISW Headline: %s\n", event.as<const char*>());
+            
             String headline = String(event.as<const char*>());
             sanitiseHeadline(headline);
+            
             headlines.push_back(headline);
+
+            index++;
         }
     }
     else {
